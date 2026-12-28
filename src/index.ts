@@ -1,5 +1,5 @@
 import type { Plugin, PluginCreator } from "postcss";
-import { parseAnimationName } from "./animation-shorthand.ts";
+import { renameAnimations } from "./animation-names.ts";
 
 export interface Options {
   /**
@@ -92,7 +92,7 @@ function createPlugin({
       keyframes(atRule) {
         if (processed.has(atRule)) return;
         processed.add(atRule);
-        atRule.params = rename(atRule.params);
+        atRule.params = renameAnimations(atRule.params, rename);
       },
     },
 
@@ -100,16 +100,13 @@ function createPlugin({
       "animation-name"(decl) {
         if (processed.has(decl)) return;
         processed.add(decl);
-        decl.value = rename(decl.value);
+        decl.value = renameAnimations(decl.value, rename);
       },
 
-      animation(decl, { result }) {
+      animation(decl) {
         if (processed.has(decl)) return;
         processed.add(decl);
-        const name = parseAnimationName(decl.value);
-        if (name) decl.value = decl.value.replace(name, rename(name));
-        else
-          decl.warn(result, "Can't get animation name from shorthand property");
+        decl.value = renameAnimations(decl.value, rename, { shorthand: true });
       },
     },
   };
