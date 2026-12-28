@@ -115,7 +115,7 @@ Names that aren't defined in the file stay as they are, so any other file can us
 - **`defaultScope`**: `"global"` (default) or `"local"`. The scope of the names you don't mark.
 - **`prefix`**: a fixed prefix, such as `"my-app-"`, instead of a different one for each file.
 - **`generateHashedPrefix`**: a function that makes the prefix for each file. It gets the file name (`undefined` if PostCSS doesn't know it) and the CSS. The default prefix is a short hash of the CSS, so it's the same in every build until the file changes.
-- **`localRegExp`** and **`globalRegExp`**: the patterns for marked names, as strings. The defaults are `"^local--(.+)$"` and `"^global--(.+)$"`. The group is the name without the mark.
+- **`localRegExp`** and **`globalRegExp`**: the patterns for marked names, as strings. The defaults are `"^local--(.+)$"` and `"^global--(.+)$"`. The group is the name without the mark. Marked names have to be valid in CSS, so `%spin` only works in quotes: `"%spin"`.
 
 To make your own prefix with the same hash function (fast, but not for security), use `localKeyframes.hash`:
 
@@ -136,7 +136,8 @@ export default {
 ## Good to know
 
 - Names inside custom properties and `var()` aren't changed. With `--enter: local--spin 1s`, `animation: var(--enter)` won't find the animation. Write the name in `animation` or `animation-name` instead.
-- An animation belongs to the file it's written in, also when another plugin, such as postcss-import, combines files first.
+- When another plugin, such as postcss-import, combines files first, each file still uses its own animations. If it doesn't define a local animation, it gets the one from the other combined files.
+- Tailwind CSS doesn't keep track of the original files in production builds, so the files it combines count as one. Use different names in them.
 - Process each file only once. A second time, `defaultScope: "local"` adds another prefix, also to the animations that were marked with `global--`.
 
 ## Acknowledgments
