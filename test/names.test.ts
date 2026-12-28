@@ -101,6 +101,19 @@ describe("local by default", () => {
   });
 });
 
+test.each(["-webkit-", "-moz-", "-o-", "-WEBKIT-"])(
+  "renames in %s rules and properties",
+  (vendor) => {
+    expect(
+      run(
+        `@${vendor}keyframes local--a {} a { ${vendor}animation: local--a 1s; ${vendor}animation-name: local--a }`,
+      ),
+    ).toBe(
+      `@${vendor}keyframes X_a {} a { ${vendor}animation: X_a 1s; ${vendor}animation-name: X_a }`,
+    );
+  },
+);
+
 test("uses the prefix as it is, even if it looks like a replacement pattern", () => {
   expect(
     run("@keyframes local--a {} a { animation: local--a 1s }", {

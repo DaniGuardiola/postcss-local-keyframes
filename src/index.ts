@@ -43,6 +43,10 @@ export interface LocalKeyframes extends PluginCreator<Options> {
 
 const HASH_PREFIX = "<hash>";
 
+const KEYFRAMES = /^(?:-(?:webkit|moz|o|ms)-)?keyframes$/i;
+const ANIMATION = /^(?:-(?:webkit|moz|o|ms)-)?animation$/i;
+const ANIMATION_NAME = /^(?:-(?:webkit|moz|o|ms)-)?animation-name$/i;
+
 // from: https://gist.github.com/jlevy/c246006675becc446360a798e2b2d781?permalink_comment_id=4738050#gistcomment-4738050
 function hash(text: string): string {
   let result = 0;
@@ -88,26 +92,18 @@ function createPlugin({
       }
     },
 
-    AtRule: {
-      keyframes(atRule) {
-        if (processed.has(atRule)) return;
-        processed.add(atRule);
-        atRule.params = renameAnimations(atRule.params, rename);
-      },
+    AtRule(atRule) {
+      if (!KEYFRAMES.test(atRule.name) || processed.has(atRule)) return;
+      processed.add(atRule);
+      atRule.params = renameAnimations(atRule.params, rename);
     },
 
-    Declaration: {
-      "animation-name"(decl) {
-        if (processed.has(decl)) return;
-        processed.add(decl);
-        decl.value = renameAnimations(decl.value, rename);
-      },
-
-      animation(decl) {
-        if (processed.has(decl)) return;
-        processed.add(decl);
-        decl.value = renameAnimations(decl.value, rename, { shorthand: true });
-      },
+    Declaration(decl) {
+      const shorthand = ANIMATION.test(decl.prop);
+      if (!shorthand && !ANIMATION_NAME.test(decl.prop)) return;
+      if (processed.has(decl)) return;
+      processed.add(decl);
+      decl.value = renameAnimations(decl.value, rename, { shorthand });
     },
   };
 }
