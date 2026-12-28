@@ -9,4 +9,6 @@ Fix finding animation names in `animation` and `animation-name`:
 - Names that contain a keyword, such as `both-in` or `reverse-spin`, are renamed as a whole.
 - With `defaultScope: "local"`, `none`, `inherit` and similar keywords and `var()` are left alone.
 - Quoted names get the prefix inside the quotes.
+- Escapes are understood, so `l\6f cal--a` is the same as `local--a`.
+- The new name is always valid. `global--linear` becomes `"linear"` in `animation`, because a plain `linear` is the timing function there. Special characters are escaped, also the ones in `prefix`, so write the prefix without escapes.
 - `animation: none` and other values without a name no longer cause a warning.

@@ -1,4 +1,20 @@
-import valueParser, { type Node } from "postcss-value-parser";
+import {
+  isTokenCloseParen,
+  isTokenComma,
+  isTokenDelim,
+  isTokenDimension,
+  isTokenFunction,
+  isTokenIdent,
+  isTokenNumber,
+  isTokenOpenParen,
+  isTokenString,
+  mutateIdent,
+  stringify,
+  tokenize,
+  type CSSToken,
+  type TokenIdent,
+  type TokenString,
+} from "@csstools/css-tokenizer";
 
 const DURATION = ["auto"];
 const EASING = [
@@ -31,97 +47,155 @@ const RESERVED = [
   "unset",
   "revert",
   "revert-layer",
+  "revert-rule",
   "default",
 ];
 
-/** Resolves escapes, so that `a\:b` and `"a:b"` give the same name. */
-export function unescapeName(name: string): string {
-  return name.replace(
-    /\\(?:([\da-f]{1,6})\s?|([^]))/gi,
-    (_, hex?: string, char?: string) => {
-      if (!hex) return char!;
-      const codePoint = parseInt(hex, 16);
-      return codePoint > 0x10ffff ? "\ufffd" : String.fromCodePoint(codePoint);
-    },
-  );
-}
+const EASING_FUNCTIONS = ["linear", "steps", "cubic-bezier"];
+/** Math functions that give a number for any arguments. */
+const NUMBER_FUNCTIONS = [
+  "sign",
+  "sin",
+  "cos",
+  "tan",
+  "pow",
+  "sqrt",
+  "log",
+  "exp",
+  "progress",
+  "sibling-index",
+  "sibling-count",
+];
+/** Math functions that give the same type as their arguments. */
+const SAME_TYPE_FUNCTIONS = [
+  "calc",
+  "-webkit-calc",
+  "min",
+  "max",
+  "clamp",
+  "round",
+  "mod",
+  "rem",
+  "abs",
+  "hypot",
+  "random",
+];
 
-/** Splits a value into nodes, with each escaped name in one node. */
-function parse(value: string): Node[] {
-  const { nodes } = valueParser(value);
-  for (let i = nodes.length - 3; i >= 0; i--) {
-    const [word, space, rest] = nodes.slice(i, i + 3) as [Node, Node, Node];
-    // The space in `\31 a` ends the escape, not the name.
-    if (
-      word.type === "word" &&
-      /(?<!\\)(?:\\\\)*\\[\da-f]{1,6}$/i.test(word.value) &&
-      space.type === "space" &&
-      space.value.length === 1 &&
-      rest.type === "word"
-    ) {
-      word.value += space.value + rest.value;
-      nodes.splice(i + 1, 2);
+/**
+ * Reads the arguments of a function, up to its closing parenthesis. Returns the
+ * power of time in the result: 1 for a time, 0 for a number, `NaN` if it isn't
+ * known, as with `var()`.
+ */
+function readFunction(name: string, tokens: Iterable<CSSToken>): number {
+  let result = -Infinity;
+  let power = 0;
+  let sign = 1;
+  for (const token of tokens) {
+    if (isTokenCloseParen(token)) break;
+    if (isTokenFunction(token)) {
+      power += sign * readFunction(token[4].value.toLowerCase(), tokens);
+    } else if (isTokenOpenParen(token)) {
+      power += sign * readFunction("calc", tokens);
+    } else if (isTokenDimension(token) && /^m?s$/i.test(token[4].unit)) {
+      power += sign;
+    } else if (isTokenDelim(token) && /[*/]/.test(token[4].value)) {
+      sign = token[4].value === "/" ? -1 : 1;
+    } else if (isTokenDelim(token) || isTokenComma(token)) {
+      // All terms and arguments have the same type, except keywords like `up`, which count as 0.
+      result = Math.max(result, power);
+      power = 0;
+      sign = 1;
     }
   }
-  return nodes;
+  if (NUMBER_FUNCTIONS.includes(name)) return 0;
+  return SAME_TYPE_FUNCTIONS.includes(name) ? Math.max(result, power) : NaN;
 }
 
-/** Finds which other property of the shorthand a node could be for, as its list of keywords. */
-function getShorthandKeywords(node: Node): string[] | undefined {
-  if (node.type === "function") {
-    return /^(?:linear|steps|cubic-bezier)$/i.test(node.value)
-      ? EASING
-      : undefined;
+/**
+ * Finds which other property of the shorthand a token could be for, as its list
+ * of keywords. For a function, also reads its arguments.
+ */
+function getShorthandKeywords(
+  token: CSSToken,
+  nextTokens: Iterable<CSSToken>,
+): string[] | undefined {
+  if (isTokenFunction(token)) {
+    const name = token[4].value.toLowerCase();
+    const power = readFunction(name, nextTokens);
+    if (EASING_FUNCTIONS.includes(name)) return EASING;
+    if (power === 0) return ITERATION_COUNT;
+    return power === 1 ? DURATION : undefined;
   }
-  if (node.type !== "word") return undefined;
-  const number = valueParser.unit(node.value);
-  if (number) {
-    if (!number.unit) return ITERATION_COUNT;
+  if (isTokenNumber(token)) return ITERATION_COUNT;
+  if (isTokenDimension(token)) {
     // A negative time can only be the delay.
-    return number.number.startsWith("-") ? undefined : DURATION;
+    return token[4].value < 0 ? undefined : DURATION;
   }
-  const word = unescapeName(node.value).toLowerCase();
+  if (!isTokenIdent(token)) return undefined;
+  const word = token[4].value.toLowerCase();
   return SHORTHAND_KEYWORDS.find((keywords) => keywords.includes(word));
 }
 
-function isName(node: Node): boolean {
-  if (node.type === "string") return true;
+function isName(token: CSSToken): token is TokenIdent | TokenString {
   return (
-    node.type === "word" &&
-    !valueParser.unit(node.value) &&
-    !RESERVED.includes(unescapeName(node.value).toLowerCase())
+    isTokenString(token) ||
+    (isTokenIdent(token) && !RESERVED.includes(token[4].value.toLowerCase()))
   );
+}
+
+function setName(
+  token: TokenIdent | TokenString,
+  name: string,
+  keywords: string[],
+): void {
+  if (isTokenIdent(token) && !keywords.includes(name.toLowerCase())) {
+    mutateIdent(token, name);
+    return;
+  }
+  const quote = token[1].startsWith("'") ? "'" : '"';
+  const escaped = name.replace(
+    /["'\\\n\r\f]/g,
+    (char) => `\\${char.charCodeAt(0).toString(16)} `,
+  );
+  token[1] = quote + escaped + quote;
 }
 
 /**
  * Renames the animations in the value of `animation` (the shorthand),
- * `animation-name` or `@keyframes`.
+ * `animation-name` or `@keyframes`. `rename` works with names without escapes
+ * or quotes.
  */
 export function renameAnimations(
   value: string,
   rename: (name: string) => string,
   { shorthand = false }: { shorthand?: boolean } = {},
 ): string {
-  const nodes = parse(value);
+  const tokens = tokenize({ css: value });
+  const iterator = tokens.values();
+  const quotedKeywords = shorthand
+    ? [...RESERVED, ...SHORTHAND_KEYWORDS.flat()]
+    : RESERVED;
   const used = new Set<string[]>();
   let found = false;
 
-  for (const node of nodes) {
-    if (node.type === "div" && node.value === ",") {
+  for (const token of iterator) {
+    // Moves the iterator to the end of a function, so that its arguments aren't taken for names.
+    const keywords = getShorthandKeywords(token, iterator);
+    if (isTokenComma(token)) {
       found = false;
       used.clear();
     }
     if (found) continue;
 
     // Each property is set once: in `ease 1s ease`, the second `ease` is the name.
-    const keywords = shorthand ? getShorthandKeywords(node) : undefined;
-    if (keywords && !used.has(keywords)) {
+    if (shorthand && keywords && !used.has(keywords)) {
       used.add(keywords);
-    } else if (isName(node)) {
-      node.value = rename(node.value);
+    } else if (isName(token)) {
+      const name = rename(token[4].value);
+      if (name !== token[4].value) setName(token, name, quotedKeywords);
       found = true;
     }
   }
 
-  return valueParser.stringify(nodes);
+  return stringify(...tokens);
 }

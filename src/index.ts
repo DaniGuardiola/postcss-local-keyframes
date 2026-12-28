@@ -1,5 +1,5 @@
 import type { Plugin, PluginCreator } from "postcss";
-import { renameAnimations, unescapeName } from "./animation-names.ts";
+import { renameAnimations } from "./animation-names.ts";
 
 export interface Options {
   /**
@@ -76,8 +76,7 @@ function createPlugin({
   const isLocalByDefault = defaultScope === "local";
 
   // `local--a`, `a` and `"a"` can be the same animation.
-  const getKey = (name: string) =>
-    unescapeName(name.replace(localPattern, "$1"));
+  const getKey = (name: string) => name.replace(localPattern, "$1");
 
   return {
     postcssPlugin: "postcss-local-keyframes",
