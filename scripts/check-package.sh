@@ -14,5 +14,10 @@ attw "$dir/package.tgz" --profile esm-only
 # Import it from outside this repository, so only its own dependencies are there.
 cd "$dir"
 echo "{}" > package.json
-npm install --no-audit --no-fund ./package.tgz
+npm install --no-audit --no-fund ./package.tgz postcss-load-config
 node -e "import('$npm_package_name')"
+
+# PostCSS configs can also load it with require(), or by name.
+node -e "require('$npm_package_name')({ prefix: 'x-' })"
+echo "module.exports = { plugins: { '$npm_package_name': { prefix: 'x-' } } }" > postcss.config.cjs
+node -e "require('postcss-load-config')({}, '$dir')"
