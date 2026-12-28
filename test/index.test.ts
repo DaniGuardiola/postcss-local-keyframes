@@ -1,11 +1,16 @@
-const postcss = require("postcss");
-
-const plugin = require("./");
+import { expect, it } from "bun:test";
+import postcss from "postcss";
+import plugin, { type Options } from "../src/index.ts";
 
 const FROM_PATH = "/home/user/test.css";
 
-async function expectOutput(input, output, opts = {}, warnLength = 0) {
-  let result = await postcss([plugin(opts)]).process(input, {
+async function expectOutput(
+  input: string,
+  output: string,
+  opts: Options = {},
+  warnLength = 0,
+) {
+  const result = await postcss([plugin(opts)]).process(input, {
     from: FROM_PATH,
   });
   expect(result.css).toEqual(output);
@@ -234,7 +239,7 @@ it("respects global prefixes when local by default", async () => {
 });
 
 it("uses a custom hashed prefix", async () => {
-  function generateHashedPrefix(filename, css) {
+  function generateHashedPrefix(filename = "", css: string) {
     return `${plugin.hash(filename)}-${plugin.hash(css)}-custom-`.trim();
   }
 
