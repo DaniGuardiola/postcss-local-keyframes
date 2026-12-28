@@ -1,5 +1,5 @@
 import type { Plugin, PluginCreator } from "postcss";
-import { renameAnimations } from "./animation-names.ts";
+import { renameAnimations, unescapeName } from "./animation-names.ts";
 
 export interface Options {
   /**
@@ -15,7 +15,8 @@ export interface Options {
    */
   generateHashedPrefix?: (filename: string | undefined, css: string) => string;
   /**
-   * The scope of names without a `local--` or `global--` marker.
+   * The scope of names without a `local--` or `global--` marker. With `"local"`,
+   * only the animations defined in the same file get a prefix.
    *
    * @default "global"
    */
@@ -72,6 +73,12 @@ function createPlugin({
   const globalPattern = new RegExp(globalRegExp);
   const localPattern = new RegExp(localRegExp);
 
+  const isLocalByDefault = defaultScope === "local";
+
+  // `local--a`, `a` and `"a"` can be the same animation.
+  const getKey = (name: string) =>
+    unescapeName(name.replace(localPattern, "$1"));
+
   return {
     postcssPlugin: "postcss-local-keyframes",
 
@@ -83,20 +90,26 @@ function createPlugin({
           ? generatePrefix(input?.from, input?.css ?? root.toString())
           : prefix;
 
-      function rename(name: string): string {
+      function rename(name: string, isLocal: boolean): string {
         if (globalPattern.test(name)) return name.replace(globalPattern, "$1");
-        if (defaultScope === "global" && !localPattern.test(name)) return name;
-        if (name.startsWith(filePrefix)) return name;
+        if (!isLocal && !localPattern.test(name)) return name;
         return filePrefix + name.replace(localPattern, "$1");
       }
 
+      const definedNames = new Set<string>();
       root.walkAtRules(KEYFRAMES, (atRule) => {
-        atRule.params = renameAnimations(atRule.params, rename);
+        atRule.params = renameAnimations(atRule.params, (name) => {
+          if (!globalPattern.test(name)) definedNames.add(getKey(name));
+          return rename(name, isLocalByDefault);
+        });
       });
       root.walkDecls(ANIMATION, (decl) => {
-        decl.value = renameAnimations(decl.value, rename, {
-          shorthand: !/-name$/i.test(decl.prop),
-        });
+        decl.value = renameAnimations(
+          decl.value,
+          (name) =>
+            rename(name, isLocalByDefault && definedNames.has(getKey(name))),
+          { shorthand: !/-name$/i.test(decl.prop) },
+        );
       });
     },
   };

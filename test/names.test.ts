@@ -92,6 +92,61 @@ describe("local by default", () => {
     expect(run(css, { defaultScope: "local" })).toBe(css);
   });
 
+  test("only renames animations defined in the same file", () => {
+    expect(
+      run(
+        "@keyframes a {} a { animation: a 1s, shared 2s; animation-name: shared, a }",
+        { defaultScope: "local" },
+      ),
+    ).toBe(
+      "@keyframes X_a {} a { animation: X_a 1s, shared 2s; animation-name: shared, X_a }",
+    );
+  });
+
+  test("finds the definition after its use, and in nested rules", () => {
+    expect(
+      run("a { animation: a 1s } @media print { @keyframes a {} }", {
+        defaultScope: "local",
+      }),
+    ).toBe("a { animation: X_a 1s } @media print { @keyframes X_a {} }");
+  });
+
+  test("doesn't count a global definition", () => {
+    expect(
+      run("@keyframes global--a {} a { animation: a 1s, global--a 1s }", {
+        defaultScope: "local",
+      }),
+    ).toBe("@keyframes a {} a { animation: a 1s, a 1s }");
+  });
+
+  test.each([
+    ["local--a", "a", "X_a", "X_a"],
+    ["a", "local--a", "X_a", "X_a"],
+    ['"a"', "a", '"X_a"', "X_a"],
+    ["a\\:b", '"a:b"', "X_a\\:b", '"X_a:b"'],
+  ])(
+    "@keyframes %s is the same as animation-name: %s",
+    (name, reference, renamedName, renamedReference) => {
+      expect(
+        run(`@keyframes ${name} {} a { animation-name: ${reference} }`, {
+          defaultScope: "local",
+        }),
+      ).toBe(
+        `@keyframes ${renamedName} {} a { animation-name: ${renamedReference} }`,
+      );
+    },
+  );
+
+  test("keeps names apart when one already starts with the prefix", () => {
+    expect(
+      run("@keyframes X_a {} @keyframes a {} a { animation: X_a 1s, a 1s }", {
+        defaultScope: "local",
+      }),
+    ).toBe(
+      "@keyframes X_X_a {} @keyframes X_a {} a { animation: X_X_a 1s, X_a 1s }",
+    );
+  });
+
   test("allows keywords of the shorthand in animation-name", () => {
     expect(
       run("@keyframes ease {} a { animation-name: ease }", {
