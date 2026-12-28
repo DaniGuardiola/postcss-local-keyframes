@@ -58,7 +58,7 @@ const plugin = ({
       if (isHashPrefix) {
         resolvedPrefix = generateHashedPrefix(
           root.source.input.from,
-          root.source.input.css
+          root.source.input.css,
         );
       }
     },
@@ -68,7 +68,7 @@ const plugin = ({
         applyNameScoping(
           atRule,
           (node) => node.params,
-          (node, value) => (node.params = value)
+          (node, value) => (node.params = value),
         );
       },
     },
@@ -78,7 +78,7 @@ const plugin = ({
         applyNameScoping(
           decl,
           (node) => node.value,
-          (node, value) => (node.value = value)
+          (node, value) => (node.value = value),
         );
       },
 
@@ -90,14 +90,14 @@ const plugin = ({
             if (!name) {
               decl.warn(
                 result,
-                `Can't get animation name from shorthand property`
+                `Can't get animation name from shorthand property`,
               );
             }
             return name;
           },
           (node, value, name) => {
             node.value = node.value.replace(name, value);
-          }
+          },
         );
       },
     },
