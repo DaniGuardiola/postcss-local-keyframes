@@ -86,7 +86,7 @@ function createPlugin({
       const input = root.source?.input;
       const filePrefix =
         prefix === HASH_PREFIX
-          ? generatePrefix(input?.from, input?.css ?? root.toString())
+          ? generatePrefix(input?.file, input?.css ?? root.toString())
           : prefix;
 
       function rename(name: string, isLocal: boolean): string {

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { resolve } from "node:path";
 import postcss from "postcss";
 import plugin from "../src/index.ts";
 
@@ -31,6 +32,24 @@ test("hashes the CSS of a root that doesn't come from a file", () => {
   const { css } = postcss([plugin()]).process(root, { from: undefined });
 
   expect(css).toBe(`@keyframes ${prefix}a {}`);
+});
+
+test("gives generateHashedPrefix the file name only if there is one", () => {
+  const filenames: (string | undefined)[] = [];
+  const processor = postcss([
+    plugin({
+      generateHashedPrefix(filename) {
+        filenames.push(filename);
+        return "X_";
+      },
+    }),
+  ]);
+
+  for (const from of ["/a.css", undefined]) {
+    void processor.process("@keyframes local--a {}", { from }).css;
+  }
+
+  expect(filenames).toEqual([resolve("/a.css"), undefined]);
 });
 
 test("renames what other plugins write, even if they come later", () => {
