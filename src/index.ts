@@ -44,8 +44,7 @@ export interface LocalKeyframes extends PluginCreator<Options> {
 const HASH_PREFIX = "<hash>";
 
 const KEYFRAMES = /^(?:-(?:webkit|moz|o|ms)-)?keyframes$/i;
-const ANIMATION = /^(?:-(?:webkit|moz|o|ms)-)?animation$/i;
-const ANIMATION_NAME = /^(?:-(?:webkit|moz|o|ms)-)?animation-name$/i;
+const ANIMATION = /^(?:-(?:webkit|moz|o|ms)-)?animation(?:-name)?$/i;
 
 // from: https://gist.github.com/jlevy/c246006675becc446360a798e2b2d781?permalink_comment_id=4738050#gistcomment-4738050
 function hash(text: string): string {
@@ -72,38 +71,33 @@ function createPlugin({
 }: Options = {}): Plugin {
   const globalPattern = new RegExp(globalRegExp);
   const localPattern = new RegExp(localRegExp);
-  const processed = new WeakSet<object>();
-  let resolvedPrefix = prefix;
-
-  function rename(name: string): string {
-    if (globalPattern.test(name)) return name.replace(globalPattern, "$1");
-    if (defaultScope === "global" && !localPattern.test(name)) return name;
-    if (name.startsWith(resolvedPrefix)) return name;
-    return resolvedPrefix + name.replace(localPattern, "$1");
-  }
 
   return {
     postcssPlugin: "postcss-local-keyframes",
 
-    Once(root) {
-      if (prefix === HASH_PREFIX) {
-        const { from, css } = root.source!.input;
-        resolvedPrefix = generatePrefix(from, css);
+    // By now, other plugins have made their changes, unless they come later and also use `OnceExit`.
+    OnceExit(root) {
+      const input = root.source?.input;
+      const filePrefix =
+        prefix === HASH_PREFIX
+          ? generatePrefix(input?.from, input?.css ?? root.toString())
+          : prefix;
+
+      function rename(name: string): string {
+        if (globalPattern.test(name)) return name.replace(globalPattern, "$1");
+        if (defaultScope === "global" && !localPattern.test(name)) return name;
+        if (name.startsWith(filePrefix)) return name;
+        return filePrefix + name.replace(localPattern, "$1");
       }
-    },
 
-    AtRule(atRule) {
-      if (!KEYFRAMES.test(atRule.name) || processed.has(atRule)) return;
-      processed.add(atRule);
-      atRule.params = renameAnimations(atRule.params, rename);
-    },
-
-    Declaration(decl) {
-      const shorthand = ANIMATION.test(decl.prop);
-      if (!shorthand && !ANIMATION_NAME.test(decl.prop)) return;
-      if (processed.has(decl)) return;
-      processed.add(decl);
-      decl.value = renameAnimations(decl.value, rename, { shorthand });
+      root.walkAtRules(KEYFRAMES, (atRule) => {
+        atRule.params = renameAnimations(atRule.params, rename);
+      });
+      root.walkDecls(ANIMATION, (decl) => {
+        decl.value = renameAnimations(decl.value, rename, {
+          shorthand: !/-name$/i.test(decl.prop),
+        });
+      });
     },
   };
 }
