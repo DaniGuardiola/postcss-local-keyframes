@@ -2,7 +2,7 @@
 "postcss-local-keyframes": minor
 ---
 
-With `defaultScope: "local"`, only the animations defined in the same file get a prefix. References to any other animation keep their name, so shared animations work without `global--`.
+With `defaultScope: "local"`, only the animations defined in the same file, or in one combined with it, get a prefix. References to any other animation keep their name, so shared animations work without `global--`.
 
 If you relied on every name getting the prefix, mark those with `local--`.
 

@@ -1,4 +1,4 @@
-import type { Input, Node, Plugin, PluginCreator } from "postcss";
+import type { Node, Plugin, PluginCreator } from "postcss";
 import { renameAnimations } from "./animation-names.ts";
 
 export interface Options {
@@ -16,7 +16,8 @@ export interface Options {
   generateHashedPrefix?: (filename: string | undefined, css: string) => string;
   /**
    * The scope of names without a `local--` or `global--` marker. With `"local"`,
-   * only the animations defined in the same file get a prefix.
+   * only the animations defined in the same file, or in one combined with it, get
+   * a prefix.
    *
    * @default "global"
    */
@@ -42,10 +43,10 @@ export interface LocalKeyframes extends PluginCreator<Options> {
   generateHashedPrefix: (filename: string | undefined, css: string) => string;
 }
 
-/** The prefix and the animations of a file. */
+/** The prefix and the local animations of a file. */
 interface Scope {
   prefix: string;
-  definedNames: Set<string>;
+  names: Set<string>;
 }
 
 const HASH_PREFIX = "<hash>";
@@ -86,50 +87,68 @@ function createPlugin({
 
     // By now, other plugins have made their changes, unless they come later and also use `OnceExit`.
     OnceExit(root) {
-      const scopes = new Map<Input | undefined, Scope>();
-
       // Other plugins can put several files in one tree, as postcss-import does.
+      const scopes = new Map<string | undefined, Scope>();
+      const mainInput = root.source?.input;
+      /** The file with the last definition of each local animation. */
+      const owners = new Map<string, Scope>();
+      const globalNames = new Set<string>();
+
       function getScope(node: Node): Scope {
-        const nodeInput = node.source?.input;
+        let input = node.source?.input;
         // Nodes that other plugins make may not come from a file.
-        const input = nodeInput?.file ? nodeInput : root.source?.input;
-        let scope = scopes.get(input);
+        if (!input?.file || input.file === mainInput?.file) input = mainInput;
+        let scope = scopes.get(input?.file);
         if (!scope) {
           scope = {
             prefix:
               prefix === HASH_PREFIX
                 ? generatePrefix(input?.file, input?.css ?? root.toString())
                 : prefix,
-            definedNames: new Set(),
+            names: new Set(),
           };
-          scopes.set(input, scope);
+          scopes.set(input?.file, scope);
         }
         return scope;
       }
 
-      function rename(name: string, scope: Scope): string {
-        if (globalPattern.test(name)) return name.replace(globalPattern, "$1");
+      function renameDefinition(name: string, scope: Scope): string {
+        if (globalPattern.test(name)) {
+          const globalName = name.replace(globalPattern, "$1");
+          globalNames.add(globalName);
+          return globalName;
+        }
+        if (!isLocalByDefault && !localPattern.test(name)) return name;
         const localName = name.replace(localPattern, "$1");
-        const isLocal =
-          localPattern.test(name) ||
-          (isLocalByDefault && scope.definedNames.has(localName));
-        return isLocal ? scope.prefix + localName : name;
+        scope.names.add(localName);
+        owners.set(localName, scope);
+        return scope.prefix + localName;
+      }
+
+      function renameReference(name: string, scope: Scope): string {
+        if (globalPattern.test(name)) return name.replace(globalPattern, "$1");
+        const isMarked = localPattern.test(name);
+        if (!isLocalByDefault && !isMarked) return name;
+        const localName = name.replace(localPattern, "$1");
+        // Tailwind CSS, for example, uses the animations of other files in the classes it makes.
+        let owner = owners.get(localName);
+        if (scope.names.has(localName)) owner = scope;
+        else if (isMarked) owner ??= scope;
+        else if (globalNames.has(localName)) return name;
+        return owner ? owner.prefix + localName : name;
       }
 
       root.walkAtRules(KEYFRAMES, (atRule) => {
         const scope = getScope(atRule);
-        atRule.params = renameAnimations(atRule.params, (name) => {
-          if (!globalPattern.test(name)) {
-            scope.definedNames.add(name.replace(localPattern, "$1"));
-          }
-          return rename(name, scope);
-        });
+        atRule.params = renameAnimations(atRule.params, (name) =>
+          renameDefinition(name, scope),
+        );
       });
       root.walkDecls(ANIMATION, (decl) => {
         const scope = getScope(decl);
         decl.value = renameAnimations(
           decl.value,
-          (name) => rename(name, scope),
+          (name) => renameReference(name, scope),
           { shorthand: !/-name$/i.test(decl.prop) },
         );
       });

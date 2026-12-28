@@ -34,30 +34,103 @@ test("hashes the CSS of a root that doesn't come from a file", () => {
   expect(css).toBe(`@keyframes ${prefix}a {}`);
 });
 
-test("keeps files apart when another plugin has combined them", () => {
-  const root = postcss.parse("a { animation: b, c }", { from: "a.css" });
-  for (const name of ["b", "c"]) {
-    const css = `@keyframes a {} @keyframes ${name} {} a { animation: a }`;
-    root.append(postcss.parse(css, { from: `${name}.css` }));
-  }
-  // Made by a plugin, so it belongs to the main file.
-  root.append(postcss.parse("@keyframes c {}"));
+function getNames(css: string): string[] {
+  return css.match(/@keyframes \S+|animation: [^}]*\w/g) ?? [];
+}
 
+/** Combines files as postcss-import does, and returns the names in the output. */
+function combine(files: [from: string | undefined, css: string][]): string[] {
+  const root = postcss.root();
+  for (const [from, css] of files) root.append(postcss.parse(css, { from }));
+  root.source = root.first!.source!; // The first one is the main file.
   const { css } = postcss([
     plugin({
       defaultScope: "local",
       generateHashedPrefix: (filename = "") => `${basename(filename, ".css")}_`,
     }),
   ]).process(root, { from: "a.css" });
+  return getNames(css);
+}
 
-  expect(css.replace(/\} ?@/g, "}\n@")).toBe(
-    `a { animation: b, a_c }
-@keyframes b_a {}
-@keyframes b_b {} a { animation: b_a }
-@keyframes c_a {}
-@keyframes c_c {} a { animation: c_a }
-@keyframes a_c {}`,
-  );
+test("keeps files apart when another plugin has combined them", () => {
+  expect(
+    combine([
+      ["a.css", "@keyframes x {} a { animation: x, local--x }"],
+      ["b.css", "@keyframes x {} b { animation: x, local--x }"],
+      ["c.css", "@keyframes local--x {} c { animation: x, local--x }"],
+    ]),
+  ).toEqual([
+    "@keyframes a_x",
+    "animation: a_x, a_x",
+    "@keyframes b_x",
+    "animation: b_x, b_x",
+    "@keyframes c_x",
+    "animation: c_x, c_x",
+  ]);
+});
+
+test("finds animations defined in another of the combined files", () => {
+  expect(
+    combine([
+      ["a.css", "@keyframes x {} a { animation: y, local--y, z, local--z }"],
+      ["b.css", "@keyframes y {} b { animation: x, local--x, z, local--z }"],
+    ]),
+  ).toEqual([
+    "@keyframes a_x",
+    "animation: b_y, b_y, z, a_z",
+    "@keyframes b_y",
+    "animation: a_x, a_x, z, b_z",
+  ]);
+});
+
+test("uses the last definition if several other files have one", () => {
+  expect(
+    combine([
+      ["a.css", "a { animation: x }"],
+      ["b.css", "@keyframes x {}"],
+      ["c.css", "@keyframes x {}"],
+    ]),
+  ).toEqual(["animation: c_x", "@keyframes b_x", "@keyframes c_x"]);
+});
+
+test("prefers a global animation to a local one of another file", () => {
+  expect(
+    combine([
+      ["a.css", "@keyframes global--x {}"],
+      ["b.css", "@keyframes x {} b { animation: x }"],
+      ["c.css", "c { animation: x, local--x }"],
+    ]),
+  ).toEqual([
+    "@keyframes x",
+    "@keyframes b_x",
+    "animation: b_x",
+    "animation: x, b_x",
+  ]);
+});
+
+test("counts CSS without a file name as part of the main file", () => {
+  expect(
+    combine([
+      ["a.css", "a { animation: x }"],
+      [undefined, "@keyframes x {}"],
+      ["b.css", "@keyframes x {}"],
+    ]),
+  ).toEqual(["animation: a_x", "@keyframes a_x", "@keyframes b_x"]);
+});
+
+test("gives a file one prefix, also if another plugin adds CSS to it", () => {
+  const css = "@keyframes local--x {} a { animation: local--x }";
+  const root = postcss.parse(css, { from: "a.css" });
+  root.prepend(postcss.parse("b { animation: local--x }", { from: "a.css" }));
+  const prefix = plugin.generateHashedPrefix("a.css", css);
+
+  const result = postcss([plugin()]).process(root, { from: "a.css" });
+
+  expect(getNames(result.css)).toEqual([
+    `animation: ${prefix}x`,
+    `@keyframes ${prefix}x`,
+    `animation: ${prefix}x`,
+  ]);
 });
 
 test("gives generateHashedPrefix the file name only if there is one", () => {
