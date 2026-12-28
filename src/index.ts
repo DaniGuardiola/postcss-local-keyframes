@@ -1,4 +1,4 @@
-import type { Plugin, PluginCreator } from "postcss";
+import type { Input, Node, Plugin, PluginCreator } from "postcss";
 import { renameAnimations } from "./animation-names.ts";
 
 export interface Options {
@@ -42,6 +42,12 @@ export interface LocalKeyframes extends PluginCreator<Options> {
   generateHashedPrefix: (filename: string | undefined, css: string) => string;
 }
 
+/** The prefix and the animations of a file. */
+interface Scope {
+  prefix: string;
+  definedNames: Set<string>;
+}
+
 const HASH_PREFIX = "<hash>";
 
 const KEYFRAMES = /^(?:-(?:webkit|moz|o|ms)-)?keyframes$/i;
@@ -75,38 +81,55 @@ function createPlugin({
 
   const isLocalByDefault = defaultScope === "local";
 
-  // `local--a`, `a` and `"a"` can be the same animation.
-  const getKey = (name: string) => name.replace(localPattern, "$1");
-
   return {
     postcssPlugin: "postcss-local-keyframes",
 
     // By now, other plugins have made their changes, unless they come later and also use `OnceExit`.
     OnceExit(root) {
-      const input = root.source?.input;
-      const filePrefix =
-        prefix === HASH_PREFIX
-          ? generatePrefix(input?.file, input?.css ?? root.toString())
-          : prefix;
+      const scopes = new Map<Input | undefined, Scope>();
 
-      function rename(name: string, isLocal: boolean): string {
-        if (globalPattern.test(name)) return name.replace(globalPattern, "$1");
-        if (!isLocal && !localPattern.test(name)) return name;
-        return filePrefix + name.replace(localPattern, "$1");
+      // Other plugins can put several files in one tree, as postcss-import does.
+      function getScope(node: Node): Scope {
+        const nodeInput = node.source?.input;
+        // Nodes that other plugins make may not come from a file.
+        const input = nodeInput?.file ? nodeInput : root.source?.input;
+        let scope = scopes.get(input);
+        if (!scope) {
+          scope = {
+            prefix:
+              prefix === HASH_PREFIX
+                ? generatePrefix(input?.file, input?.css ?? root.toString())
+                : prefix,
+            definedNames: new Set(),
+          };
+          scopes.set(input, scope);
+        }
+        return scope;
       }
 
-      const definedNames = new Set<string>();
+      function rename(name: string, scope: Scope): string {
+        if (globalPattern.test(name)) return name.replace(globalPattern, "$1");
+        const localName = name.replace(localPattern, "$1");
+        const isLocal =
+          localPattern.test(name) ||
+          (isLocalByDefault && scope.definedNames.has(localName));
+        return isLocal ? scope.prefix + localName : name;
+      }
+
       root.walkAtRules(KEYFRAMES, (atRule) => {
+        const scope = getScope(atRule);
         atRule.params = renameAnimations(atRule.params, (name) => {
-          if (!globalPattern.test(name)) definedNames.add(getKey(name));
-          return rename(name, isLocalByDefault);
+          if (!globalPattern.test(name)) {
+            scope.definedNames.add(name.replace(localPattern, "$1"));
+          }
+          return rename(name, scope);
         });
       });
       root.walkDecls(ANIMATION, (decl) => {
+        const scope = getScope(decl);
         decl.value = renameAnimations(
           decl.value,
-          (name) =>
-            rename(name, isLocalByDefault && definedNames.has(getKey(name))),
+          (name) => rename(name, scope),
           { shorthand: !/-name$/i.test(decl.prop) },
         );
       });

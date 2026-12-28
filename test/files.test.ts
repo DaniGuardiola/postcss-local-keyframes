@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import postcss from "postcss";
 import plugin from "../src/index.ts";
 
@@ -32,6 +32,32 @@ test("hashes the CSS of a root that doesn't come from a file", () => {
   const { css } = postcss([plugin()]).process(root, { from: undefined });
 
   expect(css).toBe(`@keyframes ${prefix}a {}`);
+});
+
+test("keeps files apart when another plugin has combined them", () => {
+  const root = postcss.parse("a { animation: b, c }", { from: "a.css" });
+  for (const name of ["b", "c"]) {
+    const css = `@keyframes a {} @keyframes ${name} {} a { animation: a }`;
+    root.append(postcss.parse(css, { from: `${name}.css` }));
+  }
+  // Made by a plugin, so it belongs to the main file.
+  root.append(postcss.parse("@keyframes c {}"));
+
+  const { css } = postcss([
+    plugin({
+      defaultScope: "local",
+      generateHashedPrefix: (filename = "") => `${basename(filename, ".css")}_`,
+    }),
+  ]).process(root, { from: "a.css" });
+
+  expect(css.replace(/\} ?@/g, "}\n@")).toBe(
+    `a { animation: b, a_c }
+@keyframes b_a {}
+@keyframes b_b {} a { animation: b_a }
+@keyframes c_a {}
+@keyframes c_c {} a { animation: c_a }
+@keyframes a_c {}`,
+  );
 });
 
 test("gives generateHashedPrefix the file name only if there is one", () => {

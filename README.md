@@ -136,6 +136,7 @@ export default {
 ## Good to know
 
 - Names inside custom properties and `var()` aren't changed. With `--enter: local--spin 1s`, `animation: var(--enter)` won't find the animation. Write the name in `animation` or `animation-name` instead.
+- An animation belongs to the file it's written in, also when another plugin, such as postcss-import, combines files first.
 - Process each file only once. A second time, `defaultScope: "local"` adds another prefix, also to the animations that were marked with `global--`.
 
 ## Acknowledgments
