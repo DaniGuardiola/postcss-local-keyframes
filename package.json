@@ -1,6 +1,6 @@
 {
   "name": "postcss-local-keyframes",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "description": "PostCSS plugin that stops @keyframes names from clashing between CSS files",
   "keywords": [
     "postcss",
