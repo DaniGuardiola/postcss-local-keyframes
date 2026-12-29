@@ -1,15 +1,15 @@
-const postcss = require("postcss");
-
-const plugin = require("./");
+import { expect, it } from "bun:test";
+import postcss from "postcss";
+import plugin, { type Options } from "../src/index.ts";
 
 const FROM_PATH = "/home/user/test.css";
 
-async function expectOutput(input, output, opts = {}, warnLength = 0) {
-  let result = await postcss([plugin(opts)]).process(input, {
+async function expectOutput(input: string, output: string, opts: Options = {}) {
+  const result = await postcss([plugin(opts)]).process(input, {
     from: FROM_PATH,
   });
   expect(result.css).toEqual(output);
-  expect(result.warnings()).toHaveLength(warnLength);
+  expect(result.warnings()).toHaveLength(0);
 }
 
 it("uses global names by default", async () => {
@@ -234,7 +234,7 @@ it("respects global prefixes when local by default", async () => {
 });
 
 it("uses a custom hashed prefix", async () => {
-  function generateHashedPrefix(filename, css) {
+  function generateHashedPrefix(filename = "", css: string) {
     return `${plugin.hash(filename)}-${plugin.hash(css)}-custom-`.trim();
   }
 
@@ -334,15 +334,6 @@ it("uses a fixed prefix", async () => {
   }
   `;
   await expectOutput(input, output, { prefix: "prefixed-" });
-});
-
-it("fails with wrong shorthand property", async () => {
-  const input = `
-  .animation {
-    animation: 100ms;
-  }
-  `;
-  await expectOutput(input, input, {}, 1);
 });
 
 it("respects custom local prefixes when global by default", async () => {

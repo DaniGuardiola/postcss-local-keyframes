@@ -1,41 +1,60 @@
 {
   "name": "postcss-local-keyframes",
-  "version": "0.0.2",
-  "description": "PostCSS plugin that makes animations local",
+  "version": "0.1.0",
+  "description": "PostCSS plugin that stops @keyframes names from clashing between CSS files",
   "keywords": [
     "postcss",
     "css",
-    "postcss-plugin"
+    "postcss-plugin",
+    "keyframes",
+    "animation"
   ],
-  "scripts": {
-    "test": "jest --coverage && eslint ."
-  },
-  "author": "Dani Guardiola <hi@daniguardio.la>",
-  "license": "MIT",
+  "homepage": "https://github.com/DaniGuardiola/postcss-local-keyframes#readme",
+  "bugs": "https://github.com/DaniGuardiola/postcss-local-keyframes/issues",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/DaniGuardiola/postcss-local-keyframe.git"
+    "url": "git+https://github.com/DaniGuardiola/postcss-local-keyframes.git"
   },
+  "license": "MIT",
+  "author": {
+    "name": "Dani Guardiola",
+    "email": "github.contact@alias.dio.la",
+    "url": "https://dio.la/"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
   "engines": {
-    "node": ">=10.0.0"
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "check:package": "scripts/check-package.sh",
+    "prepack": "bun run build"
   },
   "peerDependencies": {
     "postcss": "^8.2.8"
   },
   "devDependencies": {
-    "@eslint/js": "^9.3.0",
-    "clean-publish": "^5.0.0",
-    "eslint": "^9.3.0",
-    "eslint-plugin-jest": "^28.5.0",
-    "globals": "^15.3.0",
-    "lint-staged": "^15.2.5",
-    "postcss": "^8.4.38",
-    "simple-git-hooks": "^2.11.1"
+    "@arethetypeswrong/cli": "^0.18.6",
+    "@changesets/cli": "^3.2.0",
+    "@types/bun": "^1.5.0",
+    "postcss": "^8.5.35",
+    "publint": "^0.3.25",
+    "typescript": "^7.1.2"
   },
-  "simple-git-hooks": {
-    "pre-commit": "npx lint-staged"
-  },
-  "lint-staged": {
-    "*.js": "eslint --fix"
+  "packageManager": "bun@1.5.0",
+  "dependencies": {
+    "@csstools/css-tokenizer": "^4.0.3"
   }
 }
